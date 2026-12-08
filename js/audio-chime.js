@@ -20,7 +20,7 @@
     } catch (_) {}
   }
 
-  function playTone(c, freq, startTime, duration, peakGain) {
+  function playNote(c, freq, startTime, duration, peakGain) {
     const oscMain = c.createOscillator();
     const oscHarm = c.createOscillator();
     const gain = c.createGain();
@@ -34,7 +34,7 @@
     harmGain.gain.setValueAtTime(0.35, startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     oscMain.connect(gain);
@@ -55,17 +55,17 @@
       if (c.state === 'suspended') c.resume().catch(() => {});
 
       const now = c.currentTime;
-      const notes = [
-        { freq: 523.25, offset: 0.00, dur: 0.50, gain: 0.72 },
-        { freq: 659.25, offset: 0.18, dur: 0.50, gain: 0.72 },
-        { freq: 783.99, offset: 0.36, dur: 0.75, gain: 0.78 },
-        { freq: 523.25, offset: 1.05, dur: 0.50, gain: 0.75 },
-        { freq: 659.25, offset: 1.23, dur: 0.50, gain: 0.75 },
-        { freq: 1046.50, offset: 1.41, dur: 0.95, gain: 0.82 }
+      const sequence = [
+        { freq: 523.25, offset: 0.00, dur: 0.55, gain: 0.72 },
+        { freq: 659.25, offset: 0.16, dur: 0.65, gain: 0.76 },
+        { freq: 783.99, offset: 0.32, dur: 0.75, gain: 0.80 },
+        { freq: 523.25, offset: 1.00, dur: 0.55, gain: 0.75 },
+        { freq: 659.25, offset: 1.16, dur: 0.65, gain: 0.78 },
+        { freq: 1046.50, offset: 1.32, dur: 0.90, gain: 0.85 }
       ];
 
-      notes.forEach((n) => {
-        playTone(c, n.freq, now + n.offset, n.dur, n.gain);
+      sequence.forEach((n) => {
+        playNote(c, n.freq, now + n.offset, n.dur, n.gain);
       });
     } catch (_) {}
   }
