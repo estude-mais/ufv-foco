@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UFV Foco · Sessões de Estudo</title>
+  <meta name="description" content="Temporizador independente de concentração de baixa fricção para sessões de estudo.">
+  <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23153D2B'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Ir para o temporizador</a>
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span id="brand-mark-slot" class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <span class="brand-title">UFV FOCO</span>
+          <span class="brand-subtitle">ritmo de estudo</span>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="Navegação principal">
+        <button type="button" class="nav-btn is-active" id="nav-timer" data-view="timer" aria-current="page">Sessão</button>
+        <button type="button" class="nav-btn" id="nav-progress" data-view="progress">Histórico</button>
+        <button type="button" class="nav-btn" id="nav-ranking" data-view="ranking" hidden>Comparativo</button>
+        <button type="button" class="nav-btn" id="nav-settings" data-view="settings">Ajustes</button>
+      </nav>
+
+      <div class="header-utils">
+        <button type="button" class="icon-btn" id="btn-mute" aria-pressed="false" aria-label="Alternar sinal sonoro">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path class="sound-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <span class="util-label" id="mute-label">Som</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-clean" aria-pressed="false" aria-label="Modo leitura limpa">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+          </svg>
+          <span class="util-label">Foco limpo</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-theme" aria-pressed="false" aria-label="Alternar tema">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <span class="util-label" id="theme-label">Escuro</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-container">
+    <!-- VISÃO 1: SESSÃO DE ESTUDO -->
+    <section id="view-timer" class="view-section" aria-labelledby="timer-heading">
+      <h1 id="timer-heading" class="sr-only">Sessões de estudo UFV Foco</h1>
+
+      <div class="timer-stage">
+        <div class="stage-corner tl" aria-hidden="true"></div>
+        <div class="stage-corner tr" aria-hidden="true"></div>
+        <div class="stage-corner bl" aria-hidden="true"></div>
+        <div class="stage-corner br" aria-hidden="true"></div>
+
+        <p id="pre-focus-hint" class="pre-focus-hint">Sugestão antes de iniciar: silencie notificações do celular para reduzir interrupções.</p>
+
+        <div class="status-bar">
+          <span id="state-pill" class="state-pill state-idle">
+            <span class="state-dot" aria-hidden="true"></span>
+            <span id="state-pill-text">PRONTO</span>
+          </span>
+          <p id="state-subtitle" class="state-subtitle">Selecione um ritmo ou inicie livremente</p>
+        </div>
+
+        <div class="clock-frame">
+          <svg class="clock-ring" viewBox="0 0 260 260" aria-hidden="true">
+            <circle class="ring-track" cx="130" cy="130" r="118"/>
+            <g id="clock-ticks" class="clock-ticks"></g>
+            <circle id="timer-ring-progress" class="ring-progress" cx="130" cy="130" r="118"/>
+          </svg>
+          <div class="clock-core">
+            <div id="timer-display" class="timer-display" role="timer" aria-label="Tempo restante da sessão">25:00</div>
+            <div class="cycle-row">
+              <span id="cycle-label" class="cycle-label">Ciclo 1 de 4</span>
+              <div id="cycle-dots" class="cycle-dots" aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="rhythm-selector" class="rhythm-selector" role="group" aria-label="Duração dos blocos">
+          <button type="button" class="rhythm-btn is-selected" data-preset="25-5">25/5 · Clássico</button>
+          <button type="button" class="rhythm-btn" data-preset="40-10">40/10 · Leitura</button>
+          <button type="button" class="rhythm-btn" data-preset="50-10">50/10 · Longo</button>
+          <button type="button" class="rhythm-btn" data-preset="free">Livre · Contínuo</button>
+        </div>
+
+        <div id="resume-banner" class="transition-bridge" hidden>
+          <p id="resume-text" class="resume-text"></p>
+        </div>
+
+        <div id="goal-field-wrap" class="goal-wrap">
+          <label for="goal-input" class="field-label">Intenção da sessão (opcional)</label>
+          <input
+            type="text"
+            id="goal-input"
+            class="text-input"
+            maxlength="140"
+            autocomplete="off"
+            placeholder="Ex.: concluir a revisão do capítulo 3"
+            aria-describedby="goal-hint"
+          >
+          <p id="goal-hint" class="field-hint">Uma linha curta ajuda a retomar exatamente de onde parou.</p>
+        </div>
+
+        <div class="controls-primary-wrap">
+          <button type="button" id="btn-primary" class="btn-primary">Iniciar sessão</button>
+        </div>
+
+        <div class="controls-secondary" role="group" aria-label="Controles da sessão">
+          <button type="button" id="btn-reset" class="btn-secondary">Reiniciar</button>
+          <button type="button" id="btn-skip" class="btn-secondary">Avançar</button>
+          <button type="button" id="btn-extend" class="btn-secondary" hidden>+5 min</button>
+          <button type="button" id="btn-pip" class="btn-secondary" title="Abre um miniplayer de vídeo sempre visível sobre outras janelas">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="2"/>
+              <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" fill-opacity="0.25"/>
+            </svg>
+            <span id="btn-pip-label">Miniplayer flutuante</span>
+          </button>
+        </div>
+
+        <div id="distraction-row" class="distraction-area" hidden>
+          <button type="button" id="btn-distraction" class="btn-ghost-neutral">Registrar interrupção</button>
+          <p id="distraction-feedback" class="distraction-feedback" aria-live="polite"></p>
+          <div id="offload-wrap" class="offload-wrap" hidden>
+            <label for="offload-input" class="field-label">Anotar pendência para a pausa (opcional)</label>
+            <div class="offload-row">
+              <input type="text" id="offload-input" class="text-input" maxlength="120" placeholder="Ex.: responder mensagem ao final do bloco">
+              <button type="button" id="btn-offload-save" class="btn-secondary">Guardar</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUGESTÃO DE PAUSA COM ALTURA RESERVADA -->
+        <div id="break-tip-box" class="break-tip-slot" hidden>
+          <div class="break-tip-content">
+            <span class="break-tip-kicker">Intervalo de recuperação</span>
+            <p id="break-tip-text" class="break-tip-text"></p>
+          </div>
+          <div class="break-tip-actions">
+            <button type="button" id="btn-next-tip" class="btn-text-sm">Outra sugestão</button>
+            <button type="button" id="btn-hide-tips" class="btn-text-sm">Ocultar</button>
+          </div>
+        </div>
+
+        <div id="parked-break-box" class="parked-break-box" hidden>
+          <p class="field-label">Anotado durante o estudo</p>
+          <ul id="parked-break-list" class="parked-list"></ul>
+          <button type="button" id="btn-clear-parked" class="btn-text-sm">Marcar como visto</button>
+        </div>
+
+        <button type="button" id="btn-exit-clean" class="btn-secondary exit-clean-btn" hidden>Sair do foco limpo (Esc)</button>
+      </div>
+
+      <!-- QUATRO PILASTRAS EM PERSPECTIVA LATERAL SEM FUNDO -->
+      <section class="pillars-showcase" aria-label="Quatro Pilastras: Estudar, Saber, Agir e Vencer">
+        <div class="pillars-wrap">
+          <img
+            id="pillars-img"
+            class="pillars-img"
+            width="1200"
+            height="540"
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 540' width='1200' height='540'%3E%3C/svg%3E"
+            alt="Quatro pilastras arquitetônicas com as inscrições verticais Estudar, Saber, Agir e Vencer"
+          >
+        </div>
+      </section>
+    </section>
+
+    <!-- VISÃO 2: HISTÓRICO PRIVADO -->
+    <section id="view-progress" class="view-section secondary-view" aria-labelledby="progress-heading" hidden>
+      <div class="secondary-header">
+        <h2 id="progress-heading" class="editorial-h2">Histórico local de sessões</h2>
+        <p class="field-hint">Dados armazenados exclusivamente no seu navegador. O tempo marcado não mede aprendizagem nem serve como julgamento.</p>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">Tempo protegido</span>
+          <strong id="stat-protected" class="metric-value">0 min</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Sessões iniciadas</span>
+          <strong id="stat-started" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Blocos concluídos</span>
+          <strong id="stat-completed" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Retomadas</span>
+          <strong id="stat-resumed" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Pausas feitas</span>
+          <strong id="stat-breaks" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Interrupções anotadas</span>
+          <strong id="stat-distractions" class="metric-value">0</strong>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <h3 class="panel-title">Percepção de cansaço (opcional)</h3>
+        <p class="field-hint">Acompanhe como você se sente antes ou após estudar para calibrar a duração dos seus blocos.</p>
+        <div class="fatigue-controls">
+          <label for="fatigue-when" class="sr-only">Momento</label>
+          <select id="fatigue-when" class="select-input">
+            <option value="before">Antes de estudar</option>
+            <option value="after">Após a sessão</option>
+          </select>
+          <div id="fatigue-scale" class="scale-group" role="group" aria-label="Escala de cansaço de 1 a 5">
+            <button type="button" class="btn-secondary scale-btn" data-fatigue="1">1 · Leve</button>
+            <button type="button" class="btn-secondary scale-btn" data-fatigue="2">2</button>
+            <button type="button" class="btn-secondary scale-btn" data-fatigue="3">3 · Médio</button>
+            <button type="button" class="btn-secondary scale-btn" data-fatigue="4">4</button>
+            <button type="button" class="btn-secondary scale-btn" data-fatigue="5">5 · Alto</button>
+          </div>
+        </div>
+        <p id="fatigue-feedback" class="field-hint" aria-live="polite"></p>
+        <ul id="fatigue-history" class="simple-list"></ul>
+      </div>
+
+      <div class="panel-box">
+        <h3 class="panel-title">Anotações de interrupção</h3>
+        <ul id="progress-parked-list" class="simple-list"></ul>
+        <div class="panel-actions">
+          <button type="button" id="btn-export-data" class="btn-secondary">Exportar JSON</button>
+          <button type="button" id="btn-clear-data" class="btn-secondary">Apagar registros locais</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISÃO 3: COMPARATIVO PESSOAL OPCIONAL -->
+    <section id="view-ranking" class="view-section secondary-view" aria-labelledby="ranking-heading" hidden>
+      <div class="secondary-header">
+        <h2 id="ranking-heading" class="editorial-h2">Referência pessoal por dia</h2>
+        <p class="field-hint">Comparativo privado entre seus próprios dias de estudo registrados neste navegador.</p>
+      </div>
+      <div class="panel-box">
+        <p id="ranking-goal-status" class="field-hint"></p>
+        <ol id="ranking-list" class="simple-list"></ol>
+      </div>
+    </section>
+
+    <!-- VISÃO 4: AJUSTES -->
+    <section id="view-settings" class="view-section secondary-view" aria-labelledby="settings-heading" hidden>
+      <div class="secondary-header">
+        <h2 id="settings-heading" class="editorial-h2">Ajustes</h2>
+        <p class="field-hint">Configure durações, áudio, notificações e preferências de acessibilidade.</p>
+      </div>
+
+      <form id="settings-form" class="settings-form">
+        <div class="panel-box settings-grid">
+          <div class="field-group">
+            <label for="set-focus-min" class="field-label">Duração do foco (min)</label>
+            <input type="number" id="set-focus-min" class="text-input" min="5" max="120" value="25">
+          </div>
+          <div class="field-group">
+            <label for="set-short-min" class="field-label">Pausa curta (min)</label>
+            <input type="number" id="set-short-min" class="text-input" min="1" max="45" value="5">
+          </div>
+          <div class="field-group">
+            <label for="set-long-min" class="field-label">Pausa longa (min)</label>
+            <input type="number" id="set-long-min" class="text-input" min="5" max="60" value="15">
+          </div>
+          <div class="field-group">
+            <label for="set-cycles" class="field-label">Ciclos até pausa longa</label>
+            <input type="number" id="set-cycles" class="text-input" min="1" max="8" value="4">
+          </div>
+          <div class="field-group">
+            <label for="set-daily-goal" class="field-label">Referência diária opcional (min, 0 = desligada)</label>
+            <input type="number" id="set-daily-goal" class="text-input" min="0" max="600" value="0">
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <h3 class="panel-title">Preferências de sessão</h3>
+          <label class="check-row"><input type="checkbox" id="set-sound"> Emitir sinal sonoro suave ao encerrar etapa</label>
+          <label class="check-row"><input type="checkbox" id="set-notify"> Notificações do navegador ao encerrar etapa</label>
+          <label class="check-row"><input type="checkbox" id="set-reduced-motion"> Reduzir animações do mostrador</label>
+          <label class="check-row"><input type="checkbox" id="set-shortcuts"> Atalhos de teclado (Espaço = iniciar/pausar, F = foco limpo)</label>
+          <label class="check-row"><input type="checkbox" id="set-hide-tips"> Ocultar sugestões durante a pausa</label>
+          <label class="check-row"><input type="checkbox" id="set-pre-hint"> Exibir lembrete discreto antes de iniciar</label>
+          <label class="check-row"><input type="checkbox" id="set-show-ranking"> Exibir aba secundária "Comparativo"</label>
+
+          <div class="field-group spaced-top">
+            <label for="set-if-then" class="field-label">Plano Se-Então opcional</label>
+            <input type="text" id="set-if-then" class="text-input" maxlength="140" placeholder="Ex.: Se eu me distrair, anoto a pendência e retomo a linha atual">
+          </div>
+
+          <div class="panel-actions">
+            <button type="button" id="btn-test-sound" class="btn-secondary">Testar som</button>
+            <button type="submit" id="btn-save-settings" class="btn-primary">Salvar ajustes</button>
+          </div>
+          <p id="settings-feedback" class="field-hint" aria-live="polite"></p>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="site-footer">
+    <p class="disclaimer-box">
+      <strong>Aviso de independência institucional:</strong> O UFV Foco é um projeto independente e autoral. Este site <strong>não faz parte da Universidade Federal de Viçosa (UFV)</strong> e não possui qualquer vínculo administrativo, oficial ou institucional com a universidade.
+    </p>
+  </footer>
+
+  <!-- PAINEL COMPACTO EM PÁGINA (FALLBACK PARA NAVEGADORES SEM PIP DE VÍDEO) -->
+  <aside id="fallback-dock" class="fallback-dock" aria-label="Miniplayer compacto" hidden>
+    <div class="dock-info">
+      <span id="dock-state" class="dock-state">FOCO</span>
+      <strong id="dock-time" class="dock-time">25:00</strong>
+      <span id="dock-resume" class="dock-resume"></span>
+    </div>
+    <div class="dock-actions">
+      <button type="button" id="dock-toggle" class="btn-secondary">Pausar</button>
+      <button type="button" id="dock-close" class="btn-text-sm" aria-label="Fechar miniplayer compacto">Fechar</button>
+    </div>
+    <p class="dock-note">Sincronizado com esta aba.</p>
+  </aside>
+
+  <!-- CANVAS E VÍDEO OCULTOS PARA MINIPLAYER FLUTUANTE NATIVO (PICTURE-IN-PICTURE) -->
+  <canvas id="pip-canvas" width="480" height="270" hidden></canvas>
+  <video id="pip-video" muted playsinline hidden></video>
+
+  <script defer src="js/assets.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/audio-chime.js"></script>
+  <script defer src="js/timer-engine.js"></script>
+  <script defer src="js/pip-controller.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
