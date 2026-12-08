@@ -1,241 +1,70 @@
 (function (global) {
   'use strict';
 
-  function createPipController(engine, formatClock, getStateLabel) {
-    const canvas = document.getElementById('pip-canvas');
-    const video = document.getElementById('pip-video');
-    const btnPip = document.getElementById('btn-pip');
-    const btnPipLabel = document.getElementById('btn-pip-label');
+  let pipWindow = null;
 
-    const dockEl = document.getElementById('fallback-dock');
-    const dockStateEl = document.getElementById('dock-state');
-    const dockTimeEl = document.getElementById('dock-time');
-    const dockResumeEl = document.getElementById('dock-resume');
-    const dockToggleBtn = document.getElementById('dock-toggle');
-    const dockCloseBtn = document.getElementById('dock-close');
+  function isSupported() {
+    return 'documentPictureInPicture' in window;
+  }
 
-    let streamStarted = false;
-    let isVideoPipActive = false;
-
-    function isRunning(status) {
-      return status === 'RUNNING_FOCUS' || status === 'RUNNING_FLOW' || status === 'RUNNING_BREAK';
+  async function togglePiP(getSnapshot, actions) {
+    if (!isSupported()) {
+      alert('O miniplayer flutuante requer Google Chrome ou Microsoft Edge atualizado em computador.');
+      return;
     }
 
-    function handleToggleAction() {
-      const snap = engine.getSnapshot();
-      if (isRunning(snap.status)) {
-        engine.pause();
-      } else if (snap.status === 'PAUSED_FOCUS' || snap.status === 'PAUSED_FLOW' || snap.status === 'PAUSED_BREAK') {
-        engine.resume();
-      } else if (snap.status === 'COMPLETED_FOCUS') {
-        engine.startBreak();
-      } else {
-        engine.startFocus();
-      }
+    if (pipWindow && !pipWindow.closed) {
+      pipWindow.close();
+      pipWindow = null;
+      return;
     }
 
-    function actionText(status) {
-      if (isRunning(status)) return 'Pausar';
-      if (status === 'PAUSED_FOCUS' || status === 'PAUSED_FLOW' || status === 'PAUSED_BREAK') return 'Retomar';
-      if (status === 'COMPLETED_FOCUS') return 'Iniciar pausa';
-      if (status === 'COMPLETED_BREAK') return 'Retomar foco';
-      return 'Iniciar sessão';
-    }
-
-    function drawCanvasFrame(snap) {
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      const isDark = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
-      const bg = isDark ? '#101613' : '#F5F2EA';
-      const card = isDark ? '#17201B' : '#FCFBF7';
-      const border = isDark ? '#2F3E35' : '#D4CCB8';
-      const fg = isDark ? '#F1EDE3' : '#1B201D';
-      const muted = isDark ? '#BCC4BA' : '#4A524C';
-
-      let accent = isDark ? '#5BB985' : '#225A3E';
-      if (snap.status === 'RUNNING_BREAK' || snap.status === 'PAUSED_BREAK') {
-        accent = snap.breakType === 'long' ? (isDark ? '#E5736D' : '#901812') : (isDark ? '#E3B938' : '#735800');
-      } else if (snap.status === 'PAUSED_FOCUS' || snap.status === 'PAUSED_FLOW') {
-        accent = isDark ? '#C9A581' : '#6B4E35';
-      }
-
-      const W = canvas.width;
-      const H = canvas.height;
-
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.fillStyle = card;
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 2;
-      ctx.fillRect(14, 14, W - 28, H - 28);
-      ctx.strokeRect(14, 14, W - 28, H - 28);
-
-      // Barra de progresso superior
-      let ratio = 1;
-      if (snap.preset !== 'free' && snap.totalDurationMs > 0) {
-        ratio = Math.max(0, Math.min(1, snap.displayMs / snap.totalDurationMs));
-      }
-      ctx.fillStyle = border;
-      ctx.fillRect(14, 14, W - 28, 6);
-      ctx.fillStyle = accent;
-      ctx.fillRect(14, 14, (W - 28) * ratio, 6);
-
-      // Rótulo de estado
-      ctx.fillStyle = accent;
-      ctx.font = '700 16px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(getStateLabel(snap) + '  ·  UFV FOCO', W / 2, 54);
-
-      // Relógio grande tabular
-      ctx.fillStyle = fg;
-      ctx.font = '600 94px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-      ctx.fillText(formatClock(snap.displayMs), W / 2, 154);
-
-      // Intenção / Ciclo
-      ctx.fillStyle = muted;
-      ctx.font = '500 17px system-ui, -apple-system, sans-serif';
-      const subtitle = snap.goal
-        ? `Retomar: ${snap.goal.slice(0, 42)}${snap.goal.length > 42 ? '…' : ''}`
-        : `Ciclo ${snap.cycle} de ${snap.cyclesPerRound}`;
-      ctx.fillText(subtitle, W / 2, 198);
-
-      // Rodapé informativo
-      ctx.font = '400 13px system-ui, -apple-system, sans-serif';
-      ctx.fillText('Use o botão Play/Pause do player para pausar ou retomar', W / 2, 234);
-    }
-
-    function setPipButtonState(active) {
-      isVideoPipActive = active;
-      if (btnPip) btnPip.classList.toggle('is-pip-active', active);
-      if (btnPipLabel) {
-        btnPipLabel.textContent = active ? 'Fechar miniplayer' : 'Miniplayer flutuante';
-      }
-    }
-
-    function syncVideoPlaybackState(snap) {
-      if (!video || !isVideoPipActive) return;
-      const running = isRunning(snap.status);
-      if (running && video.paused) {
-        video.play().catch(() => {});
-      } else if (!running && !video.paused) {
-        video.pause();
-      }
-    }
-
-    function updateDock(snap) {
-      if (!dockEl || dockEl.hidden) return;
-      dockStateEl.textContent = getStateLabel(snap);
-      dockTimeEl.textContent = formatClock(snap.displayMs);
-      dockResumeEl.textContent = snap.goal ? `Retomar: ${snap.goal}` : '';
-      dockToggleBtn.textContent = actionText(snap.status);
-    }
-
-    async function openFromUserGesture() {
-      const snap = engine.getSnapshot();
-
-      // Se já estiver aberto em Picture-in-Picture, fecha
-      if (document.pictureInPictureElement === video) {
-        try {
-          await document.exitPictureInPicture();
-        } catch (_) {}
-        return;
-      }
-
-      // Miniplayer de vídeo nativo Picture-in-Picture (flutua sobre qualquer janela/aplicativo)
-      if (
-        canvas &&
-        video &&
-        typeof canvas.captureStream === 'function' &&
-        document.pictureInPictureEnabled &&
-        typeof video.requestPictureInPicture === 'function'
-      ) {
-        try {
-          drawCanvasFrame(snap);
-          if (!streamStarted) {
-            const stream = canvas.captureStream(5);
-            video.srcObject = stream;
-            streamStarted = true;
-          }
-          await video.play();
-          await video.requestPictureInPicture();
-          setPipButtonState(true);
-          syncVideoPlaybackState(snap);
-          return;
-        } catch (_) {
-          setPipButtonState(false);
-        }
-      }
-
-      // Fallback compacto em página
-      if (dockEl) {
-        dockEl.hidden = !dockEl.hidden;
-        if (!dockEl.hidden) updateDock(snap);
-      }
-    }
-
-    if (video) {
-      video.addEventListener('enterpictureinpicture', () => {
-        setPipButtonState(true);
-        if ('mediaSession' in navigator) {
-          try {
-            navigator.mediaSession.setActionHandler('play', () => {
-              const s = engine.getSnapshot();
-              if (!isRunning(s.status)) handleToggleAction();
-            });
-            navigator.mediaSession.setActionHandler('pause', () => {
-              const s = engine.getSnapshot();
-              if (isRunning(s.status)) handleToggleAction();
-            });
-          } catch (_) {}
-        }
+    try {
+      pipWindow = await window.documentPictureInPicture.requestWindow({
+        width: 290,
+        height: 165
       });
 
-      video.addEventListener('leavepictureinpicture', () => {
-        setPipButtonState(false);
+      const doc = pipWindow.document;
+      doc.body.style.cssText = 'margin:0;background:#0E1512;color:#F2EDE2;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:12px;box-sizing:border-box;text-align:center;';
+
+      doc.body.innerHTML = `
+        <div id="pip-phase" style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#E3B866;margin-bottom:4px;">UFV FOCO</div>
+        <div id="pip-time" style="font-family:ui-monospace,monospace;font-size:38px;font-weight:700;line-height:1.1;margin-bottom:4px;">25:00</div>
+        <div id="pip-intent" style="font-size:11px;color:#B7B3A8;max-width:250px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:10px;"></div>
+        <div style="display:flex;gap:8px;">
+          <button id="pip-toggle" style="background:#2E7D5B;color:#fff;border:none;border-radius:5px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;">Iniciar</button>
+          <button id="pip-reset" style="background:#1B2823;color:#F2EDE2;border:1px solid rgba(255,255,255,0.16);border-radius:5px;padding:6px 12px;font-size:12px;cursor:pointer;">Reiniciar</button>
+        </div>
+      `;
+
+      doc.getElementById('pip-toggle').addEventListener('click', () => actions.onPrimary());
+      doc.getElementById('pip-reset').addEventListener('click', () => actions.onReset());
+
+      pipWindow.addEventListener('pagehide', () => {
+        pipWindow = null;
       });
 
-      // Permite controlar o timer diretamente pelo botão Play/Pause da janela flutuante de vídeo
-      video.addEventListener('pause', () => {
-        if (!isVideoPipActive) return;
-        const s = engine.getSnapshot();
-        if (isRunning(s.status)) {
-          engine.pause();
-        }
-      });
-
-      video.addEventListener('play', () => {
-        if (!isVideoPipActive) return;
-        const s = engine.getSnapshot();
-        if (!isRunning(s.status)) {
-          handleToggleAction();
-        }
-      });
+      sync(getSnapshot());
+    } catch (_) {
+      pipWindow = null;
     }
+  }
 
-    if (dockToggleBtn) {
-      dockToggleBtn.addEventListener('click', handleToggleAction);
-    }
-    if (dockCloseBtn) {
-      dockCloseBtn.addEventListener('click', () => {
-        if (dockEl) dockEl.hidden = true;
-      });
-    }
+  function sync(snapshot) {
+    if (!pipWindow || pipWindow.closed) return;
+    const doc = pipWindow.document;
+    const phaseEl = doc.getElementById('pip-phase');
+    const timeEl = doc.getElementById('pip-time');
+    const intentEl = doc.getElementById('pip-intent');
+    const btnEl = doc.getElementById('pip-toggle');
 
-    return {
-      openFromUserGesture,
-      sync: (snap) => {
-        if (isVideoPipActive || streamStarted) {
-          drawCanvasFrame(snap);
-          syncVideoPlaybackState(snap);
-        }
-        updateDock(snap);
-      }
-    };
+    if (phaseEl) phaseEl.textContent = snapshot.phaseText;
+    if (timeEl) timeEl.textContent = snapshot.timeText;
+    if (intentEl) intentEl.textContent = snapshot.intentText || 'Sessão em andamento';
+    if (btnEl) btnEl.textContent = snapshot.primaryLabel;
   }
 
   global.UFVFoco = global.UFVFoco || {};
-  global.UFVFoco.createPipController = createPipController;
+  global.UFVFoco.pip = { isSupported, togglePiP, sync };
 })(typeof window !== 'undefined' ? window : globalThis);

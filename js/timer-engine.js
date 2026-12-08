@@ -1,459 +1,241 @@
 (function (global) {
   'use strict';
 
-  const PRESETS = {
-    '25-5': { focusMin: 25, shortBreakMin: 5, longBreakMin: 15 },
-    '40-10': { focusMin: 40, shortBreakMin: 10, longBreakMin: 20 },
-    '50-10': { focusMin: 50, shortBreakMin: 10, longBreakMin: 20 },
-    free: { focusMin: 0, shortBreakMin: 5, longBreakMin: 15 }
+  const RHYTHMS = {
+    classic: { id: 'classic', label: '25/5 · Clássico', focusMin: 25, breakMin: 5, free: false },
+    reading: { id: 'reading', label: '40/10 · Leitura', focusMin: 40, breakMin: 10, free: false },
+    deep: { id: 'deep', label: '50/10 · Longo', focusMin: 50, breakMin: 10, free: false },
+    free: { id: 'free', label: 'Livre · Contínuo', focusMin: 0, breakMin: 5, free: true }
   };
 
-  function createEngine(storage) {
-    let prefs = storage.loadPrefs();
-    let stats = storage.loadStats();
-
-    const saved = storage.loadTimerState();
-    let state = saved || {
-      status: 'IDLE',
-      preset: prefs.preset || '25-5',
+  function createEngine(callbacks) {
+    const state = {
+      rhythmId: 'classic',
+      phase: 'idle',
+      running: false,
+      remainingSec: 25 * 60,
+      totalSec: 25 * 60,
+      elapsedFreeSec: 0,
       cycle: 1,
-      goal: '',
-      totalDurationMs: (prefs.focusMin || 25) * 60000,
-      remainingMs: (prefs.focusMin || 25) * 60000,
-      targetEndMs: null,
-      startedAtMs: null,
-      accumulatedFlowMs: 0,
-      breakType: 'short',
-      blockCreditedSec: 0
+      distractions: 0,
+      endTimestamp: null,
+      startTimestamp: null
     };
 
-    let tickInterval = null;
-    let endTimeout = null;
-    let lastRenderedSec = null;
-    const listeners = new Set();
+    let intervalId = null;
 
-    function emit(eventName) {
-      listeners.forEach((fn) => fn(getSnapshot(), eventName));
+    function getRhythm() {
+      return RHYTHMS[state.rhythmId] || RHYTHMS.classic;
     }
 
-    function persist() {
-      storage.saveTimerState(state);
-      storage.saveStats(stats);
-    }
-
-    function creditProtectedSeconds(totalSecNow) {
-      const safeSec = Math.max(0, Math.floor(totalSecNow));
-      const delta = safeSec - (state.blockCreditedSec || 0);
-      if (delta > 0) {
-        stats.protectedSeconds += delta;
-        const today = storage.todayKey();
-        stats.dailyProtected[today] = (stats.dailyProtected[today] || 0) + delta;
-        state.blockCreditedSec = safeSec;
+    function emit() {
+      if (callbacks && typeof callbacks.onTick === 'function') {
+        callbacks.onTick({ ...state, rhythm: getRhythm() });
       }
     }
 
-    function clearTimers() {
-      if (tickInterval) {
-        clearInterval(tickInterval);
-        tickInterval = null;
-      }
-      if (endTimeout) {
-        clearTimeout(endTimeout);
-        endTimeout = null;
+    function stopTicker() {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
       }
     }
 
-    function scheduleEndTimeout(ms) {
-      if (endTimeout) clearTimeout(endTimeout);
-      if (ms > 0) {
-        endTimeout = setTimeout(() => sync(true), ms + 40);
-      }
-    }
-
-    function startPolling() {
-      clearTimers();
-      if (state.status === 'RUNNING_FOCUS' || state.status === 'RUNNING_BREAK') {
-        scheduleEndTimeout(Math.max(0, state.targetEndMs - Date.now()));
-      }
-      if (
-        state.status === 'RUNNING_FOCUS' ||
-        state.status === 'RUNNING_BREAK' ||
-        state.status === 'RUNNING_FLOW'
-      ) {
-        tickInterval = setInterval(() => sync(false), 250);
-      }
-    }
-
-    function getDisplayMs() {
-      const now = Date.now();
-      if (state.status === 'RUNNING_FOCUS' || state.status === 'RUNNING_BREAK') {
-        return Math.max(0, state.targetEndMs - now);
-      }
-      if (state.status === 'RUNNING_FLOW') {
-        return state.accumulatedFlowMs + Math.max(0, now - state.startedAtMs);
-      }
-      if (state.status === 'PAUSED_FLOW') {
-        return state.accumulatedFlowMs;
-      }
-      return Math.max(0, state.remainingMs);
-    }
-
-    function sync(forceEmit) {
-      const now = Date.now();
-      if (state.status === 'RUNNING_FOCUS') {
-        const rem = Math.max(0, state.targetEndMs - now);
-        const elapsedSec = (state.totalDurationMs - rem) / 1000;
-        creditProtectedSeconds(elapsedSec);
-        state.remainingMs = rem;
-        if (rem <= 0) {
-          clearTimers();
-          state.status = 'COMPLETED_FOCUS';
-          state.targetEndMs = null;
-          stats.sessionsCompleted += 1;
-          persist();
-          emit('completedFocus');
-          return;
-        }
-      } else if (state.status === 'RUNNING_FLOW') {
-        const elapsed = state.accumulatedFlowMs + Math.max(0, now - state.startedAtMs);
-        creditProtectedSeconds(elapsed / 1000);
-      } else if (state.status === 'RUNNING_BREAK') {
-        const rem = Math.max(0, state.targetEndMs - now);
-        state.remainingMs = rem;
-        if (rem <= 0) {
-          clearTimers();
-          state.status = 'COMPLETED_BREAK';
-          state.targetEndMs = null;
-          stats.breaksCompleted += 1;
-          persist();
-          emit('completedBreak');
-          return;
-        }
-      }
-
-      const sec = Math.ceil(getDisplayMs() / 1000);
-      if (forceEmit || sec !== lastRenderedSec) {
-        lastRenderedSec = sec;
-        emit('tick');
-      }
-    }
-
-    function getFocusMsForPreset(presetId) {
-      if (presetId === 'custom') return Math.max(5, prefs.focusMin) * 60000;
-      const p = PRESETS[presetId] || PRESETS['25-5'];
-      return p.focusMin * 60000;
-    }
-
-    function getBreakMs(type) {
-      const p = PRESETS[state.preset];
-      if (state.preset === 'free' && state.accumulatedFlowMs > 0) {
-        const flowMin = Math.round(state.accumulatedFlowMs / 60000 / 5);
-        return Math.max(3, Math.min(20, flowMin)) * 60000;
-      }
-      if (p && state.preset !== 'custom') {
-        return (type === 'long' ? p.longBreakMin : p.shortBreakMin) * 60000;
-      }
-      return (type === 'long' ? prefs.longBreakMin : prefs.shortBreakMin) * 60000;
-    }
-
-    function setPreset(presetId) {
-      if (state.status !== 'IDLE') return false;
-      state.preset = presetId;
-      prefs.preset = presetId;
-      storage.savePrefs(prefs);
-      if (presetId === 'free') {
-        state.totalDurationMs = 0;
-        state.remainingMs = 0;
-        state.accumulatedFlowMs = 0;
-      } else {
-        const ms = getFocusMsForPreset(presetId);
-        state.totalDurationMs = ms;
-        state.remainingMs = ms;
-      }
-      persist();
-      emit('preset');
-      return true;
-    }
-
-    function setGoal(text) {
-      state.goal = String(text || '').trim();
-      persist();
+    function setRhythm(rhythmId) {
+      if (!RHYTHMS[rhythmId]) return;
+      stopTicker();
+      state.rhythmId = rhythmId;
+      state.phase = 'idle';
+      state.running = false;
+      state.distractions = 0;
+      const r = getRhythm();
+      state.totalSec = r.focusMin * 60;
+      state.remainingSec = state.totalSec;
+      state.elapsedFreeSec = 0;
+      emit();
     }
 
     function startFocus() {
-      const now = Date.now();
-      if (state.status === 'IDLE' || state.status === 'COMPLETED_BREAK') {
-        if (state.status === 'COMPLETED_BREAK') {
-          state.cycle = state.cycle >= prefs.cyclesPerRound ? 1 : state.cycle + 1;
-        }
-        stats.sessionsStarted += 1;
-        state.blockCreditedSec = 0;
-        if (state.preset === 'free') {
-          state.status = 'RUNNING_FLOW';
-          state.startedAtMs = now;
-          state.accumulatedFlowMs = 0;
-          state.totalDurationMs = 0;
+      const r = getRhythm();
+      if (state.phase === 'idle' || state.phase === 'completed') {
+        state.phase = 'focus';
+        state.distractions = 0;
+        if (r.free) {
+          state.elapsedFreeSec = 0;
+          state.startTimestamp = Date.now();
         } else {
-          const ms = getFocusMsForPreset(state.preset);
-          state.status = 'RUNNING_FOCUS';
-          state.totalDurationMs = ms;
-          state.remainingMs = ms;
-          state.targetEndMs = now + ms;
+          state.totalSec = r.focusMin * 60;
+          state.remainingSec = state.totalSec;
+          state.endTimestamp = Date.now() + state.remainingSec * 1000;
         }
-        persist();
-        startPolling();
-        emit('startFocus');
-        return;
+      } else if (state.phase === 'focus' && !state.running) {
+        if (r.free) {
+          state.startTimestamp = Date.now() - state.elapsedFreeSec * 1000;
+        } else {
+          state.endTimestamp = Date.now() + state.remainingSec * 1000;
+        }
       }
-      resume();
+      state.running = true;
+      startTicker();
+      emit();
+    }
+
+    function startBreak(longBreakMin, cyclesBeforeLong) {
+      const r = getRhythm();
+      const isLong = state.cycle >= cyclesBeforeLong;
+      const mins = isLong ? longBreakMin : r.breakMin;
+      state.phase = 'break';
+      state.running = true;
+      state.totalSec = mins * 60;
+      state.remainingSec = state.totalSec;
+      state.endTimestamp = Date.now() + state.remainingSec * 1000;
+      startTicker();
+      emit();
     }
 
     function pause() {
-      const now = Date.now();
-      if (state.status === 'RUNNING_FOCUS') {
-        state.remainingMs = Math.max(0, state.targetEndMs - now);
-        state.targetEndMs = null;
-        state.status = 'PAUSED_FOCUS';
-        clearTimers();
-        persist();
-        emit('pause');
-      } else if (state.status === 'RUNNING_FLOW') {
-        state.accumulatedFlowMs += Math.max(0, now - state.startedAtMs);
-        state.startedAtMs = null;
-        state.status = 'PAUSED_FLOW';
-        clearTimers();
-        persist();
-        emit('pause');
-      } else if (state.status === 'RUNNING_BREAK') {
-        state.remainingMs = Math.max(0, state.targetEndMs - now);
-        state.targetEndMs = null;
-        state.status = 'PAUSED_BREAK';
-        clearTimers();
-        persist();
-        emit('pause');
+      if (!state.running) return;
+      tick();
+      state.running = false;
+      stopTicker();
+      emit();
+    }
+
+    function reset(cyclesBeforeLong) {
+      stopTicker();
+      const r = getRhythm();
+      state.phase = 'idle';
+      state.running = false;
+      state.distractions = 0;
+      state.elapsedFreeSec = 0;
+      state.totalSec = r.focusMin * 60;
+      state.remainingSec = state.totalSec;
+      if (cyclesBeforeLong && state.cycle > cyclesBeforeLong) {
+        state.cycle = 1;
+      }
+      emit();
+    }
+
+    function extendFiveMinutes() {
+      if (state.phase !== 'focus' && state.phase !== 'break') return;
+      const r = getRhythm();
+      if (r.free) return;
+      state.totalSec += 300;
+      state.remainingSec += 300;
+      if (state.running) {
+        state.endTimestamp += 300 * 1000;
+      }
+      emit();
+    }
+
+    function logDistraction() {
+      if (state.phase === 'focus') {
+        state.distractions += 1;
+        emit();
       }
     }
 
-    function resume() {
-      const now = Date.now();
-      if (state.status === 'PAUSED_FOCUS') {
-        stats.resumptionsAfterPause += 1;
-        state.targetEndMs = now + state.remainingMs;
-        state.status = 'RUNNING_FOCUS';
-        persist();
-        startPolling();
-        emit('resume');
-      } else if (state.status === 'PAUSED_FLOW') {
-        stats.resumptionsAfterPause += 1;
-        state.startedAtMs = now;
-        state.status = 'RUNNING_FLOW';
-        persist();
-        startPolling();
-        emit('resume');
-      } else if (state.status === 'PAUSED_BREAK') {
-        state.targetEndMs = now + state.remainingMs;
-        state.status = 'RUNNING_BREAK';
-        persist();
-        startPolling();
-        emit('resume');
+    function finishFreeSession(cyclesBeforeLong) {
+      const r = getRhythm();
+      if (!r.free || state.phase !== 'focus') return;
+      stopTicker();
+      state.running = false;
+      const mins = Math.max(1, Math.round(state.elapsedFreeSec / 60));
+      state.phase = 'completed';
+      if (callbacks && typeof callbacks.onFocusComplete === 'function') {
+        callbacks.onFocusComplete({
+          minutes: mins,
+          rhythmLabel: r.label,
+          distractions: state.distractions,
+          cycle: state.cycle
+        });
       }
+      if (state.cycle >= cyclesBeforeLong) {
+        state.cycle = 1;
+      } else {
+        state.cycle += 1;
+      }
+      emit();
     }
 
-    function startBreak() {
-      const now = Date.now();
-      if (state.status === 'RUNNING_FLOW' || state.status === 'PAUSED_FLOW') {
-        if (state.status === 'RUNNING_FLOW') {
-          state.accumulatedFlowMs += Math.max(0, now - state.startedAtMs);
+    function skipBreak(cyclesBeforeLong) {
+      if (state.phase !== 'break' && state.phase !== 'completed') return;
+      stopTicker();
+      if (state.phase === 'break') {
+        if (state.cycle >= cyclesBeforeLong) {
+          state.cycle = 1;
+        } else {
+          state.cycle += 1;
         }
-        creditProtectedSeconds(state.accumulatedFlowMs / 1000);
-        stats.sessionsCompleted += 1;
       }
-      const isLong = state.cycle >= prefs.cyclesPerRound;
-      state.breakType = isLong ? 'long' : 'short';
-      const ms = getBreakMs(state.breakType);
-      state.totalDurationMs = ms;
-      state.remainingMs = ms;
-      state.targetEndMs = now + ms;
-      state.startedAtMs = null;
-      state.status = 'RUNNING_BREAK';
-      persist();
-      startPolling();
-      emit('startBreak');
+      const r = getRhythm();
+      state.phase = 'idle';
+      state.running = false;
+      state.totalSec = r.focusMin * 60;
+      state.remainingSec = state.totalSec;
+      emit();
     }
 
-    function resetStage() {
-      clearTimers();
-      state.targetEndMs = null;
-      state.startedAtMs = null;
-      state.accumulatedFlowMs = 0;
-      state.blockCreditedSec = 0;
-      state.status = 'IDLE';
-      const ms = state.preset === 'free' ? 0 : getFocusMsForPreset(state.preset);
-      state.totalDurationMs = ms;
-      state.remainingMs = ms;
-      persist();
-      emit('reset');
-    }
+    function tick() {
+      if (!state.running) return;
+      const r = getRhythm();
 
-    function skipStage() {
-      clearTimers();
-      if (
-        state.status === 'RUNNING_FOCUS' ||
-        state.status === 'PAUSED_FOCUS' ||
-        state.status === 'RUNNING_FLOW' ||
-        state.status === 'PAUSED_FLOW'
-      ) {
-        startBreak();
+      if (r.free && state.phase === 'focus') {
+        state.elapsedFreeSec = Math.max(0, Math.floor((Date.now() - state.startTimestamp) / 1000));
+        emit();
         return;
       }
-      if (
-        state.status === 'COMPLETED_FOCUS' ||
-        state.status === 'RUNNING_BREAK' ||
-        state.status === 'PAUSED_BREAK' ||
-        state.status === 'COMPLETED_BREAK'
-      ) {
-        state.cycle = state.cycle >= prefs.cyclesPerRound ? 1 : state.cycle + 1;
+
+      const left = Math.max(0, Math.ceil((state.endTimestamp - Date.now()) / 1000));
+      state.remainingSec = left;
+
+      if (left <= 0) {
+        stopTicker();
+        state.running = false;
+
+        if (state.phase === 'focus') {
+          state.phase = 'completed';
+          if (callbacks && typeof callbacks.onFocusComplete === 'function') {
+            callbacks.onFocusComplete({
+              minutes: Math.round(state.totalSec / 60),
+              rhythmLabel: r.label,
+              distractions: state.distractions,
+              cycle: state.cycle
+            });
+          }
+        } else if (state.phase === 'break') {
+          if (callbacks && typeof callbacks.onBreakComplete === 'function') {
+            callbacks.onBreakComplete();
+          }
+          state.phase = 'idle';
+          state.totalSec = r.focusMin * 60;
+          state.remainingSec = state.totalSec;
+        }
       }
-      state.status = 'IDLE';
-      state.targetEndMs = null;
-      state.startedAtMs = null;
-      state.accumulatedFlowMs = 0;
-      state.blockCreditedSec = 0;
-      const ms = state.preset === 'free' ? 0 : getFocusMsForPreset(state.preset);
-      state.totalDurationMs = ms;
-      state.remainingMs = ms;
-      persist();
-      emit('skip');
+
+      emit();
     }
 
-    function extendMinutes(minutes) {
-      const addMs = minutes * 60000;
-      const now = Date.now();
-      if (state.status === 'COMPLETED_FOCUS') {
-        state.status = 'RUNNING_FOCUS';
-        state.totalDurationMs += addMs;
-        state.remainingMs = addMs;
-        state.targetEndMs = now + addMs;
-        persist();
-        startPolling();
-        emit('extend');
-      } else if (state.status === 'COMPLETED_BREAK') {
-        state.status = 'RUNNING_BREAK';
-        state.totalDurationMs += addMs;
-        state.remainingMs = addMs;
-        state.targetEndMs = now + addMs;
-        persist();
-        startPolling();
-        emit('extend');
-      } else if (state.status === 'RUNNING_BREAK') {
-        state.targetEndMs += addMs;
-        state.totalDurationMs += addMs;
-        persist();
-        startPolling();
-        emit('extend');
-      } else if (state.status === 'PAUSED_BREAK') {
-        state.remainingMs += addMs;
-        state.totalDurationMs += addMs;
-        persist();
-        emit('extend');
-      }
-    }
-
-    function logDistraction(thoughtText) {
-      stats.distractionsLogged += 1;
-      const trimmed = String(thoughtText || '').trim();
-      if (trimmed) {
-        stats.parkedThoughts.unshift({
-          id: Date.now().toString(36),
-          text: trimmed,
-          createdAt: new Date().toISOString(),
-          resolved: false
-        });
-        stats.parkedThoughts = stats.parkedThoughts.slice(0, 30);
-      }
-      persist();
-      emit('distraction');
-    }
-
-    function resolveBreakThoughts() {
-      stats.parkedThoughts.forEach((item) => {
-        item.resolved = true;
-      });
-      persist();
-      emit('thoughtsResolved');
-    }
-
-    function addFatigueLog(when, level) {
-      stats.fatigueLogs.unshift({
-        ts: new Date().toISOString(),
-        when,
-        level: Number(level)
-      });
-      stats.fatigueLogs = stats.fatigueLogs.slice(0, 24);
-      persist();
-      emit('fatigue');
-    }
-
-    function reloadPrefs(newPrefs) {
-      prefs = newPrefs;
-      storage.savePrefs(prefs);
-      if (state.status === 'IDLE') {
-        state.preset = prefs.preset;
-        const ms = state.preset === 'free' ? 0 : getFocusMsForPreset(state.preset);
-        state.totalDurationMs = ms;
-        state.remainingMs = ms;
-        persist();
-      }
-      emit('prefs');
-    }
-
-    function reloadStats() {
-      stats = storage.loadStats();
-      emit('stats');
-    }
-
-    function getSnapshot() {
-      const displayMs = getDisplayMs();
-      return {
-        ...state,
-        displayMs,
-        cyclesPerRound: prefs.cyclesPerRound,
-        prefs: { ...prefs },
-        stats: { ...stats }
-      };
-    }
-
-    if (
-      state.status === 'RUNNING_FOCUS' ||
-      state.status === 'RUNNING_BREAK' ||
-      state.status === 'RUNNING_FLOW'
-    ) {
-      sync(true);
-      startPolling();
+    function startTicker() {
+      stopTicker();
+      intervalId = setInterval(tick, 250);
     }
 
     return {
-      subscribe: (fn) => listeners.add(fn),
-      getSnapshot,
-      setPreset,
-      setGoal,
+      state,
+      getRhythm,
+      setRhythm,
       startFocus,
-      pause,
-      resume,
       startBreak,
-      resetStage,
-      skipStage,
-      extendMinutes,
+      pause,
+      reset,
+      extendFiveMinutes,
       logDistraction,
-      resolveBreakThoughts,
-      addFatigueLog,
-      reloadPrefs,
-      reloadStats,
-      sync: () => sync(true)
+      finishFreeSession,
+      skipBreak
     };
   }
 
   global.UFVFoco = global.UFVFoco || {};
-  global.UFVFoco.PRESETS = PRESETS;
-  global.UFVFoco.createEngine = createEngine;
+  global.UFVFoco.engine = { createEngine, RHYTHMS };
 })(typeof window !== 'undefined' ? window : globalThis);

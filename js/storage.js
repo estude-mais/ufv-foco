@@ -1,104 +1,66 @@
 (function (global) {
   'use strict';
 
-  const KEYS = {
-    state: 'ufvFoco.state.v2',
-    prefs: 'ufvFoco.prefs.v2',
-    stats: 'ufvFoco.stats.v2'
+  const KEY_SESSIONS = 'ufv_foco_sessions_v1';
+  const KEY_SETTINGS = 'ufv_foco_settings_v1';
+
+  const DEFAULT_SETTINGS = {
+    cyclesBeforeLong: 4,
+    longBreakMin: 15,
+    soundEnabled: true,
+    autoStartBreak: false,
+    showTips: true
   };
 
-  function defaultPrefs() {
-    const prefersDark =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    return {
-      preset: '25-5',
-      focusMin: 25,
-      shortBreakMin: 5,
-      longBreakMin: 15,
-      cyclesPerRound: 4,
-      dailyGoalMin: 0,
-      soundEnabled: true,
-      notificationsEnabled: false,
-      theme: prefersDark ? 'dark' : 'light',
-      reducedMotion: prefersReduced,
-      shortcutsEnabled: true,
-      hideBreakTips: false,
-      showPreFocusHint: true,
-      showRankingTab: false,
-      ifThenPlan: ''
-    };
-  }
-
-  function defaultStats() {
-    return {
-      protectedSeconds: 0,
-      sessionsStarted: 0,
-      sessionsCompleted: 0,
-      resumptionsAfterPause: 0,
-      breaksCompleted: 0,
-      distractionsLogged: 0,
-      dailyProtected: {},
-      fatigueLogs: [],
-      parkedThoughts: []
-    };
-  }
-
-  function readJson(key, fallbackFactory) {
+  function getSettings() {
     try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return fallbackFactory();
-      const parsed = JSON.parse(raw);
-      return Object.assign(fallbackFactory(), parsed);
+      const raw = localStorage.getItem(KEY_SETTINGS);
+      if (!raw) return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
     } catch (_) {
-      return fallbackFactory();
+      return { ...DEFAULT_SETTINGS };
     }
   }
 
-  function writeJson(key, value) {
+  function saveSettings(next) {
     try {
-      localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem(KEY_SETTINGS, JSON.stringify(next));
     } catch (_) {}
   }
 
-  function todayKey() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+  function getSessions() {
+    try {
+      const raw = localStorage.getItem(KEY_SESSIONS);
+      return raw ? JSON.parse(raw) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function addSession(entry) {
+    const list = getSessions();
+    list.unshift({
+      id: Date.now().toString(36),
+      dateISO: new Date().toISOString(),
+      ...entry
+    });
+    try {
+      localStorage.setItem(KEY_SESSIONS, JSON.stringify(list.slice(0, 300)));
+    } catch (_) {}
+  }
+
+  function clearSessions() {
+    try {
+      localStorage.removeItem(KEY_SESSIONS);
+    } catch (_) {}
   }
 
   global.UFVFoco = global.UFVFoco || {};
   global.UFVFoco.storage = {
-    KEYS,
-    defaultPrefs,
-    defaultStats,
-    todayKey,
-    loadPrefs: () => readJson(KEYS.prefs, defaultPrefs),
-    savePrefs: (prefs) => writeJson(KEYS.prefs, prefs),
-    loadStats: () => readJson(KEYS.stats, defaultStats),
-    saveStats: (stats) => writeJson(KEYS.stats, stats),
-    loadTimerState: () => {
-      try {
-        const raw = localStorage.getItem(KEYS.state);
-        return raw ? JSON.parse(raw) : null;
-      } catch (_) {
-        return null;
-      }
-    },
-    saveTimerState: (st) => writeJson(KEYS.state, st),
-    clearAll: () => {
-      try {
-        localStorage.removeItem(KEYS.state);
-        localStorage.removeItem(KEYS.stats);
-      } catch (_) {}
-    }
+    getSettings,
+    saveSettings,
+    getSessions,
+    addSession,
+    clearSessions
   };
 })(typeof window !== 'undefined' ? window : globalThis);

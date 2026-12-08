@@ -20,6 +20,34 @@
     } catch (_) {}
   }
 
+  function playTone(c, freq, startTime, duration, peakGain) {
+    const oscMain = c.createOscillator();
+    const oscHarm = c.createOscillator();
+    const gain = c.createGain();
+    const harmGain = c.createGain();
+
+    oscMain.type = 'triangle';
+    oscMain.frequency.setValueAtTime(freq, startTime);
+
+    oscHarm.type = 'sine';
+    oscHarm.frequency.setValueAtTime(freq * 2, startTime);
+    harmGain.gain.setValueAtTime(0.35, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    oscMain.connect(gain);
+    oscHarm.connect(harmGain);
+    harmGain.connect(gain);
+    gain.connect(c.destination);
+
+    oscMain.start(startTime);
+    oscHarm.start(startTime);
+    oscMain.stop(startTime + duration + 0.04);
+    oscHarm.stop(startTime + duration + 0.04);
+  }
+
   function playChime() {
     try {
       const c = ensureContext();
@@ -27,21 +55,17 @@
       if (c.state === 'suspended') c.resume().catch(() => {});
 
       const now = c.currentTime;
-      const notes = [523.25, 659.25];
-      notes.forEach((freq, idx) => {
-        const osc = c.createOscillator();
-        const gain = c.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      const notes = [
+        { freq: 523.25, offset: 0.00, dur: 0.50, gain: 0.72 },
+        { freq: 659.25, offset: 0.18, dur: 0.50, gain: 0.72 },
+        { freq: 783.99, offset: 0.36, dur: 0.75, gain: 0.78 },
+        { freq: 523.25, offset: 1.05, dur: 0.50, gain: 0.75 },
+        { freq: 659.25, offset: 1.23, dur: 0.50, gain: 0.75 },
+        { freq: 1046.50, offset: 1.41, dur: 0.95, gain: 0.82 }
+      ];
 
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.15, now + idx * 0.14 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.65);
-
-        osc.connect(gain);
-        gain.connect(c.destination);
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.7);
+      notes.forEach((n) => {
+        playTone(c, n.freq, now + n.offset, n.dur, n.gain);
       });
     } catch (_) {}
   }
